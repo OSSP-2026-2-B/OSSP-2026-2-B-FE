@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { DangerIcon, RainIcon, RouteIcon, SafeIcon, XIcon } from "../../assets/index";
+import { DangerIcon, RouteIcon, XIcon } from "../../assets/index";
 
 // 위험 등급별 스타일
 const LEVEL_STYLE = {
@@ -23,10 +23,6 @@ const HAZARD_ICON = {
     route: RouteIcon,
 };
 
-// 강우량 슬라이더 눈금
-const RAIN_TICKS = [0, 30, 50, 70, 100];
-const RAIN_MAX = 100;
-
 /**
  * 위험 근거 바텀시트 모달
  * - 경로 전체: 그 경로가 피하는(또는 지나는) 모든 위험 구간
@@ -34,10 +30,9 @@ const RAIN_MAX = 100;
  * @param {boolean} open        열림 여부
  * @param {function} onClose    닫기 콜백
  * @param {string} title        시트 제목
- * @param {object} rainfall     { value, time }
  * @param {object[]} hazards    표시할 위험 구간 목록
  */
-export default function RiskReasonSheet({ open, onClose, title, rainfall, hazards = [], sourceDescription }) {
+export default function RiskReasonSheet({ open, onClose, title, hazards = [], sourceDescription }) {
     // ESC 키로 닫기
     useEffect(() => {
         if (!open) return;
@@ -85,8 +80,6 @@ export default function RiskReasonSheet({ open, onClose, title, rainfall, hazard
 
                 {/* 내용 (넘치면 스크롤) */}
                 <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-5 flex flex-col gap-3">
-                    {rainfall && <RainfallCard rainfall={rainfall} />}
-
                     {hazards.length === 0 ? (
                         <p className="py-6 text-center text-sm text-gray-500">
                             표시할 위험 구간이 없어요.
@@ -98,52 +91,6 @@ export default function RiskReasonSheet({ open, onClose, title, rainfall, hazard
                     <SourceCard description={sourceDescription} />
                 </div>
             </section>
-        </div>
-    );
-}
-
-// ── 강우량 카드 ──
-function RainfallCard({ rainfall }) {
-    const percent = Math.min(Math.max(rainfall.value / RAIN_MAX, 0), 1) * 100;
-
-    return (
-        <div className="p-4 rounded-2xl">
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-sm text-gray-800">
-                    <RainIcon className="w-5 h-5 text-[#1A2A47]" />
-                    <span className="font-medium">강우량</span>
-                    <span className="text-xs text-gray-500">({rainfall.time} 기준)</span>
-                </div>
-                <span className="text-xl font-bold text-[#1A2A47]">
-                    {rainfall.value} mm/h
-                </span>
-            </div>
-
-            {/* 게이지 */}
-            <div className="relative h-4 mt-4" aria-hidden="true">
-                <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-[#D5DCE8]" />
-                <div
-                    className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-[#1A2A47]"
-                    style={{ width: `${percent}%` }}
-                />
-                <span
-                    className="absolute top-1/2 w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-2 border-[#1A2A47] shadow"
-                    style={{ left: `${percent}%` }}
-                />
-            </div>
-
-            {/* 눈금 */}
-            <div className="relative h-4 mt-1 text-[10px] text-gray-500">
-                {RAIN_TICKS.map((tick) => (
-                    <span
-                        key={tick}
-                        className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full"
-                        style={{ left: `${(tick / RAIN_MAX) * 100}%` }}
-                    >
-                        {tick}
-                    </span>
-                ))}
-            </div>
         </div>
     );
 }
@@ -180,10 +127,9 @@ function HazardCard({ hazard }) {
 }
 
 // ── 데이터 출처 카드 ──
-function SourceCard({ description = "기상청 강우 · 침수흔적도 · 지형 고도 · 하천 거리" }) {
+function SourceCard({ description = "기상청 강우 · 침수흔적도 · 지형 고도" }) {
     return (
-        <div className="flex items-center gap-3 px-4 rounded-2xl">
-            <SafeIcon className="w-5 h-5 shrink-0 text-gray-600" />
+        <div className="px-4 rounded-2xl">
             <div className="min-w-0">
                 <p className="text-xs font-medium text-gray-900">공공데이터 기반 추정</p>
                 <p className="mt-0.5 text-[11px] text-gray-500">
