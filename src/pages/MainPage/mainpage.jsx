@@ -1,7 +1,8 @@
 import Header from "./main_header";
 import { Map } from "react-kakao-maps-sdk";
 import { GANGNAM_STATION, useKakaoMapLoader } from "../../shared/kakao";
-import { EndPin, RouteLine, StartPin } from "../../features/route/components/MapRouteLayer";
+import { EndPin, MyLocationDot, RouteLine, StartPin } from "../../features/route/components/MapRouteLayer";
+import useMyLocation from "../../shared/useMyLocation";
 import RouteSearchCard from "../../shared/ui/RouteSearchCard";
 import RouteBottomSheet, { PEEK_HEIGHT } from "./main_bottom_sheet";
 import RiskReasonSheet from "./main_risk_sheet";
@@ -14,7 +15,6 @@ import { getApiErrorMessage } from "../../shared/api/errors";
 import {
     RECOMMENDED_MODE,
     buildRouteCards,
-    formatRain,
     formatUpdated,
     lineToPath,
     toLatLng,
@@ -25,6 +25,7 @@ import {
 const SHEET_MAX = 400;
 const SHEET_MIN = 240;
 const SHEET_RATIO = 0.55;
+const SHEET_FIT_MIN = 200; // 내용에 맞춰 줄일 때의 최소 높이
 const CARD_TOP = 16; // 검색 카드 위치 (top-4)
 const MAP_GAP = 12; // 경로와 카드·시트 사이 여백
 const MIN_ROUTE_AREA = 120; // 경로가 그려질 최소 높이
@@ -45,6 +46,7 @@ function useElementHeight() {
 export default function MainPage() {
     const navigate = useNavigate();
     const [loading, error] = useKakaoMapLoader();
+    const myLocation = useMyLocation();
 
     const { from, to } = useRouteSearch();
     const destination = to;
@@ -54,7 +56,6 @@ export default function MainPage() {
         [route.data],
     );
     const fallback = route.data?.fallback ?? null;
-    const rainfall = formatRain(route.data?.rain);
 
     // 선택한 경로 (없으면 추천 → 첫 번째)
     const [selectedMode, setSelectedMode] = useState(RECOMMENDED_MODE);
@@ -68,19 +69,13 @@ export default function MainPage() {
 
     // 위험 근거 시트 (내용은 닫힐 때도 유지해서 내려가는 애니메이션 동안 비지 않게)
     const [riskOpen, setRiskOpen] = useState(false);
-    const [riskContent, setRiskContent] = useState({ title: "", rainfall: null, hazards: [] });
+    const [riskContent, setRiskContent] = useState({ title: "", hazards: [] });
 
     // 바텀시트 "구간별 위험 근거 보기"
-    // - 빠른 경로: 그 경로가 지나는 위험 구간
-    // - 안전 경로: 빠른 경로에서 피한 구간 + 그래도 지나는 구간
+    // 선택한 경로가 지나는 위험 구간만 (빠른·안전 경로 모두)
     const openRouteRisk = (card) => {
-        const own = card.dangerSections.map((section) => toSheetHazard(section));
-        if (!card.safe) {
-            setRiskContent({ title: "이 경로의 위험 구간", rainfall, hazards: own });
-        } else {
-            const avoided = card.avoidedSections.map((section) => toSheetHazard(section, { avoided: true }));
-            setRiskContent({ title: "왜 이 길을 피하나요?", rainfall, hazards: [...avoided, ...own] });
-        }
+        const hazards = card.dangerSections.map((section) => toSheetHazard(section));
+        setRiskContent({ title: "이 경로의 위험 구간", hazards });
         setRiskOpen(true);
     };
 
@@ -88,7 +83,6 @@ export default function MainPage() {
     const openHazardRisk = (hazard) => {
         setRiskContent({
             title: "왜 이 구간을 피하나요?",
-            rainfall: null,
             hazards: [hazard],
             sourceDescription: "강우와 구간별 위험·통제 정보를 반영한 결과입니다.",
         });
@@ -100,9 +94,14 @@ export default function MainPage() {
     // 화면 크기에 맞춘 바텀시트 높이
     const [mainRef, mainHeight] = useElementHeight();
     const [cardRef, cardHeight] = useElementHeight();
-    const sheetHeight = mainHeight
+    // 내용이 짧으면 그만큼만 (경로 계산 중 등 아주 짧을 때 출렁이지 않게 최소 SHEET_FIT_MIN)
+    const [sheetFitHeight, setSheetFitHeight] = useState(0);
+    const maxSheetHeight = mainHeight
         ? Math.round(Math.min(SHEET_MAX, Math.max(SHEET_MIN, mainHeight * SHEET_RATIO)))
         : SHEET_MAX;
+    const sheetHeight = sheetFitHeight
+        ? Math.min(maxSheetHeight, Math.max(SHEET_FIT_MIN, sheetFitHeight))
+        : maxSheetHeight;
     const [sheetCollapsed, setSheetCollapsed] = useState(false);
 
     // 경로가 바뀌면 지도 범위를 경로에 맞춤
@@ -171,7 +170,23 @@ export default function MainPage() {
                         ) : (
                             destination && <EndPin position={{ lat: destination.lat, lng: destination.lng }} />
                         )}
+
+                        {myLocation && <MyLocationDot position={{ lat: myLocation.lat, lng: myLocation.lng }} />}
                     </Map>
+                    <button
+                        type="button"
+                        aria-label="내 위치로 이동"
+                        disabled={!myLocation || !map}
+                        onClick={() => map.panTo(new window.kakao.maps.LatLng(myLocation.lat, myLocation.lng))}
+                        style={{ bottom: (sheetCollapsed ? PEEK_HEIGHT : sheetHeight) + MAP_GAP }}
+                        className="absolute right-4 z-10 flex size-9 items-center justify-center rounded-full bg-white text-[#2D7FF9] shadow-[0_2px_6px_rgba(0,0,0,0.25)] transition-[bottom] duration-300 active:scale-95 disabled:text-gray-300"
+                    >
+                        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />
+                            <circle cx="12" cy="12" r="7.5" />
+                            <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22" />
+                        </svg>
+                    </button>
                     <div ref={cardRef} className="absolute top-4 left-4 right-4 z-10">
                         <RouteSearchCard page="/main" compact />
                     </div>
@@ -198,6 +213,7 @@ export default function MainPage() {
                             fallback={fallback}
                             updatedLabel={formatUpdated(route.data?.rain)}
                             onShowRisk={openRouteRisk}
+                            onFitHeightChange={setSheetFitHeight}
                         />
                     </div>
                     <RiskReasonSheet

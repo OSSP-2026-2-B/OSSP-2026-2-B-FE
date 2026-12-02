@@ -1,8 +1,6 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { RotateCw } from "lucide-react";
 import {
-    SafeIcon,
-    ClockIcon,
     DangerIcon,
     RightIcon,
 } from "../../assets/index";
@@ -26,6 +24,7 @@ const DRAG_THRESHOLD = 60; // 이만큼 이상 끌어야 열림/닫힘이 바뀜
  * @param {object|null} fallback  경로가 없을 때 임시주거시설
  * @param {string} updatedLabel   "n분 전 갱신"
  * @param {function} onShowRisk   (route) => void
+ * @param {function} onFitHeightChange (px) => void  내용이 다 들어가는 시트 높이
  */
 export default function RouteBottomSheet({
     height = 400,
@@ -40,6 +39,7 @@ export default function RouteBottomSheet({
     fallback = null,
     updatedLabel = "",
     onShowRisk,
+    onFitHeightChange,
 }) {
     const setCollapsed = (next) => onCollapsedChange?.(next);
     const MAX_OFFSET = height - PEEK_HEIGHT; // 최대로 내려가는 거리
@@ -47,6 +47,22 @@ export default function RouteBottomSheet({
 
     const startY = useRef(0); // 손가락을 처음 댄 위치
     const startOffset = useRef(0); // 드래그 시작 시점의 시트 위치
+
+    // 내용이 다 들어가는 시트 높이를 부모에 알림 (내용이 짧으면 시트를 줄이도록)
+    const sectionRef = useRef(null);
+    const scrollRef = useRef(null);
+    const contentRef = useRef(null);
+    useEffect(() => {
+        const content = contentRef.current;
+        if (!content || !onFitHeightChange) return;
+        const observer = new ResizeObserver(() => {
+            // 손잡이·아래 여백 = 시트 높이 - 스크롤 영역 높이
+            const chrome = sectionRef.current.offsetHeight - scrollRef.current.clientHeight;
+            onFitHeightChange(Math.ceil(content.offsetHeight + chrome));
+        });
+        observer.observe(content);
+        return () => observer.disconnect();
+    }, [onFitHeightChange]);
 
     const isDragging = dragOffset !== null;
     const ready = !loading && !error;
@@ -87,13 +103,14 @@ export default function RouteBottomSheet({
 
     return (
         <section
+        ref={sectionRef}
         // 접힐수록 홈 인디케이터(safe-area) 만큼 덜 내려가서 손잡이가 가려지지 않게
         style={{
             height,
             transform: `translateY(calc(${offset}px - ${MAX_OFFSET > 0 ? offset / MAX_OFFSET : 0} * env(safe-area-inset-bottom)))`,
         }}
         className={`pointer-events-auto flex flex-col w-full max-w-[403px] mx-auto px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-white rounded-t-3xl shadow-[0_-4px_20px_rgba(0,0,0,0.08)] ${
-            isDragging ? "" : "transition-transform duration-300 ease-out"
+            isDragging ? "" : "transition-[transform,height] duration-300 ease-out"
         }`}
         >
         {/* ── 손잡이: 위아래로 드래그하거나 탭해서 접기/펼치기 ── */}
@@ -112,13 +129,18 @@ export default function RouteBottomSheet({
         </div>
 
         {/* ── 내용: 남는 높이를 차지하고, 넘치면 스크롤 ── */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto">
+            <div ref={contentRef}>
             {/* 제목 */}
             <div className="flex items-center justify-between mb-3">
-            <div>
+            <div className="relative flex items-center gap-1">
                 <h2 className="text-xl font-bold text-gray-900">
                     {ready && fallback ? "가까운 임시주거시설로 안내해요" : "추천 경로 비교"}
                 </h2>
+                {/* 어느 길로 가도 지나야 하는 위험 구간 (값은 모든 경로에 공통) */}
+                {ready && routes[0]?.unavoidableDanger > 0 && (
+                    <UnavoidableNotice meters={routes[0].unavoidableDanger} />
+                )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
                 {ready && updatedLabel && <span className="text-xs text-gray-400">{updatedLabel}</span>}
@@ -159,14 +181,6 @@ export default function RouteBottomSheet({
 
             {ready && routes.length > 0 && (
                 <>
-                {/* 어느 길로 가도 지나야 하는 위험 구간이 있으면 한 번만 안내 (값은 모든 경로에 공통) */}
-                {routes[0].unavoidableDanger > 0 && (
-                    <p className="flex items-start gap-1.5 mb-2 px-3 py-2 rounded-xl bg-[#FFF6DC] text-xs text-[#8A6200]">
-                        <DangerIcon className="w-[18px] h-[18px] shrink-0 text-[#D99A00]" />
-                        출발지·도착지 주변이 침수 구역이라 최소 {routes[0].unavoidableDanger}m는 어느 길로 가도 지나야 해요
-                    </p>
-                )}
-
                 {/* 경로 카드 목록 */}
                 <div className="flex flex-col gap-2">
                 {routes.map((route) => (
@@ -190,8 +204,69 @@ export default function RouteBottomSheet({
                 </button>
                 </>
             )}
+            </div>
         </div>
         </section>
+    );
+}
+
+// ── 제목 옆 안내 아이콘: 누르면 말풍선으로 피할 수 없는 위험 구간 안내 ──
+function UnavoidableNotice({ meters }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef(null);
+
+    // 말풍선 밖을 누르면 닫기
+    useEffect(() => {
+        if (!open) return;
+        const close = (e) => {
+            if (!ref.current?.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener("pointerdown", close);
+        return () => document.removeEventListener("pointerdown", close);
+    }, [open]);
+
+    return (
+        <span ref={ref}>
+            <span className="relative flex">
+                <button
+                    type="button"
+                    aria-label="피할 수 없는 위험 구간 안내"
+                    aria-expanded={open}
+                    onClick={() => setOpen((v) => !v)}
+                    className="p-1 rounded-full text-[#D99A00] active:bg-[#FFF6DC]"
+                >
+                    <DangerIcon className="w-[18px] h-[18px]" />
+                </button>
+                {/* 말풍선 꼬리 (아이콘 바로 아래) */}
+                {open && (
+                    <span className="absolute left-1/2 top-full z-20 -translate-x-1/2 size-0 border-x-[6px] border-b-[7px] border-x-transparent border-b-[#FFF6DC]" />
+                )}
+            </span>
+            {open && (
+                <p
+                    role="tooltip"
+                    className="absolute left-0 top-full z-20 mt-[7px] w-64 max-w-[calc(100vw-4rem)] px-3 py-2 rounded-xl bg-[#FFF6DC] text-xs font-normal leading-relaxed text-[#8A6200] shadow-[0_4px_12px_rgba(0,0,0,0.12)]"
+                >
+                    출발지·도착지 주변이 침수 구역이라 최소 {meters}m는 어느 길로 가도 지나야 해요
+                </p>
+            )}
+        </span>
+    );
+}
+
+// ── 경로 이름 옆 위험·주의 구간 안내 ──
+function DangerSummary({ route }) {
+    const [text, color, icon] =
+        route.dangerLength > 0
+            ? [`위험 ${route.dangerLength}m 통과`, "text-[#E24739]", true]
+            : route.cautionLength > 0
+              ? [`주의 ${route.cautionLength}m 통과`, "text-[#D99A00]", true]
+              : ["위험 구간 없음", "text-gray-500", false];
+    return (
+        <span className={`flex items-center gap-0.5 min-w-0 text-xs ${color}`}>
+            {icon && <DangerIcon className="w-3.5 h-3.5 shrink-0" />}
+            <span className="truncate">{text}</span>
+        </span>
     );
 }
 
@@ -217,62 +292,33 @@ function RouteCard({ route, selected, onSelect }) {
 
         {/* 가운데 내용 */}
         <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5">
-            {isSafe ? (
-                <SafeIcon className="w-5 h-5 text-[#1A2A47]" />
-            ) : (
-                <ClockIcon className="w-5 h-5 text-gray-800" />
-            )}
-            <span className={`text-sm font-bold ${isSafe ? "text-[#1A2A47]" : "text-gray-900"}`}>
+            {/* 1줄: 경로 이름 · 추천 · 위험 구간 안내 */}
+            <div className="flex items-center gap-1.5 min-w-0">
+            <span className={`shrink-0 text-sm font-bold ${isSafe ? "text-[#1A2A47]" : "text-gray-900"}`}>
                 {route.name}
             </span>
             {route.recommended && (
-                <span className="px-2 py-0.5 rounded-full bg-[#1A2A47] text-xs font-medium text-white">
+                <span className="shrink-0 px-1.5 py-px rounded-full bg-[#1A2A47] text-[11px] font-medium text-white">
                 추천
                 </span>
             )}
+            <DangerSummary route={route} />
             </div>
 
-            <div className="flex items-baseline gap-2 mt-0.5">
-            <span className="text-[22px] leading-7 font-bold text-gray-900">{route.time}분</span>
+            {/* 2줄: 시간 · 거리 · (안전 경로) 추가 시간, 줄어든 위험 구간 */}
+            <div className="flex flex-wrap items-baseline gap-x-2 mt-0.5">
+            <span className="text-xl leading-6 font-bold text-gray-900">{route.time}분</span>
             <span className="text-xs text-gray-500">{route.distanceKm}km</span>
+            {isSafe && <span className="text-xs text-gray-600">+{route.detourMin}분</span>}
             </div>
-
-            {isSafe ? (
-            <p className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-600">
-                <span className="px-1.5 py-0.5 rounded bg-gray-100">+{route.detourMin}분</span>
-                <span className={route.dangerLength === 0 && route.cautionLength > 0 ? "text-[#D99A00]" : ""}>
-                    {route.dangerLength > 0
-                        ? `위험 구간 ${route.dangerLength}m 통과`
-                        : route.cautionLength > 0
-                          ? `주의 구간 ${route.cautionLength}m 통과`
-                          : "위험 구간 없이 이동"}
-                </span>
-                {route.reducedDangerLength > 0 && (
-                    <span className="font-medium text-[#1A2A47]">빠른 경로보다 {route.reducedDangerLength}m 감소</span>
-                )}
-            </p>
-            ) : route.dangerLength > 0 ? (
-            <p className="flex items-center gap-1.5 mt-0.5 text-xs text-[#E24739]">
-                <DangerIcon className="w-[18px] h-[18px]" />
-                위험 구간 {route.dangerLength}m 통과
-            </p>
-            ) : route.cautionLength > 0 ? (
-            <p className="flex items-center gap-1.5 mt-0.5 text-xs text-[#D99A00]">
-                <DangerIcon className="w-[18px] h-[18px]" />
-                주의 구간 {route.cautionLength}m 통과
-            </p>
-            ) : (
-            <p className="mt-0.5 text-xs text-gray-600">지나는 위험 구간이 없어요</p>
-            )}
         </div>
 
         {/* 오른쪽 위험도 박스 (경로 대표 등급) */}
         <div
-            className={`flex flex-col items-center justify-center w-14 h-16 shrink-0 rounded-xl ${gradeStyle.box}`}
+            className={`flex flex-col items-center justify-center w-12 h-12 shrink-0 rounded-xl ${gradeStyle.box}`}
         >
-            <span className="text-xs">위험도</span>
-            <span className={`font-bold ${route.routeGrade?.length > 2 ? "text-base" : "text-xl"}`}>
+            <span className="text-[10px] leading-3">위험도</span>
+            <span className={`font-bold leading-5 ${route.routeGrade?.length > 2 ? "text-sm" : "text-base"}`}>
                 {route.routeGrade}
             </span>
         </div>

@@ -63,6 +63,18 @@ export function StartPin({ position, label = "출발" }) {
     );
 }
 
+// 내 위치: 파란 점 + 퍼지는 링
+export function MyLocationDot({ position }) {
+    return (
+        <CustomOverlayMap position={position} yAnchor={0.5} xAnchor={0.5} zIndex={12}>
+            <div className="relative flex size-5 items-center justify-center">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#2D7FF9] opacity-40" />
+                <span className="relative block size-4 rounded-full border-[3px] border-white bg-[#2D7FF9] shadow-[0_1px_4px_rgba(0,0,0,0.4)]" />
+            </div>
+        </CustomOverlayMap>
+    );
+}
+
 // 도착·시설 지점: 말풍선 핀 (아래 꼭짓점이 좌표)
 export function EndPin({ position, label = "도착", tone = "navy" }) {
     const bg = tone === "shelter" ? "bg-[#2F7D5B]" : "bg-[#1A2A47]";
