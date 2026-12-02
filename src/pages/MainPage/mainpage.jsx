@@ -1,7 +1,8 @@
 import Header from "./main_header";
 import { Map } from "react-kakao-maps-sdk";
 import { GANGNAM_STATION, useKakaoMapLoader } from "../../shared/kakao";
-import { EndPin, RouteLine, StartPin } from "../../features/route/components/MapRouteLayer";
+import { EndPin, MyLocationDot, RouteLine, StartPin } from "../../features/route/components/MapRouteLayer";
+import useMyLocation from "../../shared/useMyLocation";
 import RouteSearchCard from "../../shared/ui/RouteSearchCard";
 import RouteBottomSheet, { PEEK_HEIGHT } from "./main_bottom_sheet";
 import RiskReasonSheet from "./main_risk_sheet";
@@ -45,6 +46,7 @@ function useElementHeight() {
 export default function MainPage() {
     const navigate = useNavigate();
     const [loading, error] = useKakaoMapLoader();
+    const myLocation = useMyLocation();
 
     const { from, to } = useRouteSearch();
     const destination = to;
@@ -171,7 +173,23 @@ export default function MainPage() {
                         ) : (
                             destination && <EndPin position={{ lat: destination.lat, lng: destination.lng }} />
                         )}
+
+                        {myLocation && <MyLocationDot position={{ lat: myLocation.lat, lng: myLocation.lng }} />}
                     </Map>
+                    <button
+                        type="button"
+                        aria-label="내 위치로 이동"
+                        disabled={!myLocation || !map}
+                        onClick={() => map.panTo(new window.kakao.maps.LatLng(myLocation.lat, myLocation.lng))}
+                        style={{ bottom: (sheetCollapsed ? PEEK_HEIGHT : sheetHeight) + MAP_GAP }}
+                        className="absolute right-4 z-10 flex size-9 items-center justify-center rounded-full bg-white text-[#2D7FF9] shadow-[0_2px_6px_rgba(0,0,0,0.25)] transition-[bottom] duration-300 active:scale-95 disabled:text-gray-300"
+                    >
+                        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />
+                            <circle cx="12" cy="12" r="7.5" />
+                            <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22" />
+                        </svg>
+                    </button>
                     <div ref={cardRef} className="absolute top-4 left-4 right-4 z-10">
                         <RouteSearchCard page="/main" compact />
                     </div>
